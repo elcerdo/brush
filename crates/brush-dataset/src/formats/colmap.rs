@@ -1,23 +1,22 @@
 use std::{path::PathBuf, sync::Arc};
 
-use super::{DataStream, FormatError};
+use super::FormatError;
 use crate::{
     Dataset,
     config::LoadDataseConfig,
     formats::find_mask_path,
     scene::{LoadImage, SceneView},
-    splat_import::{ParseMetadata, SplatMessage},
 };
-use async_fn_stream::try_fn_stream;
 use brush_render::{
     camera::{self, Camera},
     gaussian_splats::Splats,
     sh::rgb_to_sh,
 };
+use brush_serde::{ParseMetadata, SplatMessage};
 use brush_vfs::BrushVfs;
 use burn::backend::wgpu::WgpuDevice;
-use glam::Vec3;
 use std::collections::HashMap;
+use tokio_with_wasm::alias as tokio_wasm;
 
 fn find_mask_and_img(vfs: &BrushVfs, name: &str) -> Option<(PathBuf, Option<PathBuf>)> {
     // Colmap only specifies an image name, not a full path. We brute force
@@ -54,7 +53,7 @@ pub(crate) async fn load_dataset(
     vfs: Arc<BrushVfs>,
     load_args: &LoadDataseConfig,
     device: &WgpuDevice,
-) -> Option<Result<(DataStream<SplatMessage>, Dataset), FormatError>> {
+) -> Option<Result<(Option<SplatMessage>, Dataset), FormatError>> {
     log::info!("Loading colmap dataset");
 
     let (cam_path, img_path) = if let Some(path) = vfs.files_ending_in("cameras.bin").next() {
@@ -76,7 +75,7 @@ async fn load_dataset_inner(
     device: &WgpuDevice,
     cam_path: PathBuf,
     img_path: PathBuf,
-) -> Result<(DataStream<SplatMessage>, Dataset), FormatError> {
+) -> Result<(Option<SplatMessage>, Dataset), FormatError> {
     let is_binary = cam_path.ends_with("cameras.bin");
 
     let cam_model_data = {
@@ -104,6 +103,7 @@ async fn load_dataset_inner(
         .step_by(load_args.subsample_frames.unwrap_or(1) as usize)
         .enumerate()
     {
+        tokio_wasm::task::yield_now().await;
         let cam_data = cam_model_data
             .get(&img_info.camera_id)
             .ok_or_else(|| {
@@ -158,74 +158,74 @@ async fn load_dataset_inner(
         }
     }
 
-    let device = device.clone();
-    let load_args = load_args.clone();
-    let init_stream = try_fn_stream(|emitter| async move {
-        let points_path = { vfs.files_ending_in("points3d.txt").next() }
-            .or_else(|| vfs.files_ending_in("points3d.bin").next());
+    let init = try_load_init(vfs, device, load_args).await;
+    let dataset = Dataset::from_views(train_views, eval_views);
+    Ok((init, dataset))
+}
 
-        let Some(points_path) = points_path else {
-            return Ok(());
-        };
+async fn try_load_init(
+    vfs: Arc<BrushVfs>,
+    device: &WgpuDevice,
+    load_args: &LoadDataseConfig,
+) -> Option<SplatMessage> {
+    let points_path = { vfs.files_ending_in("points3d.txt").next() }
+        .or_else(|| vfs.files_ending_in("points3d.bin").next())?;
 
-        let is_binary = matches!(
-            points_path.extension().and_then(|p| p.to_str()),
-            Some("bin")
-        );
+    let is_binary = matches!(
+        points_path.extension().and_then(|p| p.to_str()),
+        Some("bin")
+    );
 
-        // Extract COLMAP sfm points.
-        let points_data = {
-            // At this point the VFS has said this file exists so just unwrap.
-            let mut points_file = vfs.reader_at_path(&points_path).await.expect("unreachable");
-            colmap_reader::read_points3d(&mut points_file, is_binary).await
-        };
+    // Extract COLMAP sfm points.
+    let points_data = {
+        // At this point the VFS has said this file exists so just unwrap.
+        let mut points_file = vfs.reader_at_path(&points_path).await.expect("unreachable");
+        colmap_reader::read_points3d(&mut points_file, is_binary).await
+    };
 
-        // Ignore empty points data.
-        if let Ok(points_data) = points_data {
-            if !points_data.is_empty() {
-                log::info!("Starting from colmap points {}", points_data.len());
+    let Ok(points_data) = points_data else {
+        return None;
+    };
 
-                // The ply importer handles subsampling normally. Here just
-                // do it manually, maybe nice to unify at some point.
-                let step = load_args.subsample_points.unwrap_or(1) as usize;
+    if points_data.is_empty() {
+        return None;
+    }
 
-                let positions: Vec<Vec3> =
-                    points_data.values().step_by(step).map(|p| p.xyz).collect();
-                let colors: Vec<f32> = points_data
-                    .values()
-                    .step_by(step)
-                    .flat_map(|p| {
-                        let sh = rgb_to_sh(glam::vec3(
-                            p.rgb[0] as f32 / 255.0,
-                            p.rgb[1] as f32 / 255.0,
-                            p.rgb[2] as f32 / 255.0,
-                        ));
-                        [sh.x, sh.y, sh.z]
-                    })
-                    .collect();
+    // Ignore empty points data.
+    log::info!("Starting from colmap points {}", points_data.len());
 
-                let init_splat =
-                    Splats::from_raw(&positions, None, None, Some(&colors), None, &device);
-                emitter
-                    .emit(SplatMessage {
-                        meta: ParseMetadata {
-                            up_axis: None,
-                            total_splats: init_splat.num_splats(),
-                            frame_count: 1,
-                            current_frame: 0,
-                            progress: 1.0,
-                        },
-                        splats: init_splat,
-                    })
-                    .await;
-            }
-        }
+    // The ply importer handles subsampling normally. Here we just
+    // do it manually.
+    let step = load_args.subsample_points.unwrap_or(1) as usize;
 
-        Ok(())
-    });
+    let positions: Vec<f32> = points_data
+        .values()
+        .step_by(step)
+        .flat_map(|p| p.xyz.to_array())
+        .collect();
+    let colors: Vec<f32> = points_data
+        .values()
+        .step_by(step)
+        .flat_map(|p| {
+            let sh = rgb_to_sh(glam::vec3(
+                p.rgb[0] as f32 / 255.0,
+                p.rgb[1] as f32 / 255.0,
+                p.rgb[2] as f32 / 255.0,
+            ));
+            [sh.x, sh.y, sh.z]
+        })
+        .collect();
+    let init_splat = Splats::from_raw(positions, None, None, Some(colors), None, device);
+    log::info!("Created init splat from points");
 
-    Ok((
-        Box::pin(init_stream),
-        Dataset::from_views(train_views, eval_views),
-    ))
+    Some(SplatMessage {
+        meta: ParseMetadata {
+            up_axis: None,
+            total_splats: init_splat.num_splats(),
+            frame_count: 1,
+            current_frame: 0,
+            progress: 1.0,
+        },
+        splats: init_splat,
+    })
 }

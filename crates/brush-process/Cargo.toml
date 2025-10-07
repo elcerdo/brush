@@ -11,9 +11,9 @@ brush-render.path = "../brush-render"
 brush-train.path = "../brush-train"
 brush-dataset.path = "../brush-dataset"
 brush-vfs.path = "../brush-vfs"
+brush-serde.path = "../brush-serde"
 
 burn-wgpu.workspace = true
-serde.workspace = true
 
 alphanumeric-sort.workspace = true
 anyhow.workspace = true
@@ -30,6 +30,9 @@ tracing.workspace = true
 
 tokio = { workspace = true, features = ["io-util", "rt"] }
 tokio-stream.workspace = true
+tokio_with_wasm.workspace = true
+
+[target.'cfg(target_family = "wasm")'.dependencies]
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 rerun.workspace = true

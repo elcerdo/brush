@@ -40,30 +40,17 @@ skip = [
     { name = 'itertools' },
     { name = 'getrandom' },
     { name = 'syn' },
-    { name = 'strum_macros' },
-    { name = 'strum' },
-    { name = 'gemm-common' },
 
     # Until everyone is on 0.9
     { name = "rand" },
     { name = "rand_core" },
     { name = "rand_chacha" },
 
-    { name = "yoke-derive" },
-    { name = "yoke" },
-    { name = "sysctl" },
-
-    #
     { name = 'thiserror' },
     { name = 'thiserror-impl' },
     { name = 'unicode-width' },
 
-    # Custom ply fork.
-    { name = "ply-rs" },         # Custom fork & rerun version.
-    { name = 'peg' },            # Custom ply fork & rerun version.
-    { name = 'peg-macros' },     # Custom ply fork & rerun version.
-    { name = 'peg-runtime' },    # Custom ply fork & rerun version.
-    { name = 'cargo_metadata' }, # Duplicate from custom ply + rerun
+    { name = 'cargo_metadata' }, # Duplicate from ply_rs + rerun
 
     # Other
     { name = "core-foundation" },     # Egui has two?
@@ -86,28 +73,21 @@ skip = [
     { name = 'objc2-app-kit' },    # eframe & rfd
     { name = 'objc2' },            # eframe & rfd
     { name = 'windows' },          # Wgpu & kiddo
+
     { name = 'hashbrown' },
-    { name = 'zip' },
     { name = 'colored' },
     { name = "rustc-hash" },
-
-    { name = 'ndk-sys' }, # Needed on Android.
-
-    { name = "dyn-stack" }, # Burn-import weirdness.
-    { name = "gemm" },      # Burn-import weirdness.
-    { name = "gemm-f16" },  # Burn-import weirdness.
-    { name = "gemm-f32" },  # Burn-import weirdness.
-    { name = "gemm-f64" },  # Burn-import weirdness.
-    { name = "gemm-c32" },  # Burn-import weirdness.
-    { name = "gemm-c64" },  # Burn-import weirdness.
-    { name = "raw-cpuid" }, # Burn-import weirdness.
-    { name = "pulp" },      # Burn-import weirdness.
+    { name = "core-graphics-types" },
 
     # Older versions in rerun.
-    { name = "bincode" },
     { name = "toml" },
     { name = "toml_datetime" },
     { name = "serde_spanned" },
+    { name = "socket2" },
+    { name = "prettyplease" },
+    { name = "toml_edit" },
+    { name = "indicatif" },
+    { name = "console" },
 ]
 
 [licenses]

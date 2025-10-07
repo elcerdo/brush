@@ -62,7 +62,7 @@ pub struct CameraSettings(brush_ui::app::CameraSettings);
 impl CameraSettings {
     #[wasm_bindgen(constructor)]
     pub fn new(
-        background: ThreeVector3,
+        background: Option<ThreeVector3>,
         speed_scale: Option<f32>,
         min_focus_distance: Option<f32>,
         max_focus_distance: Option<f32>,
@@ -71,6 +71,7 @@ impl CameraSettings {
         min_yaw: Option<f32>,
         max_yaw: Option<f32>,
         splat_scale: Option<f32>,
+        grid_enabled: Option<bool>,
     ) -> Self {
         Self(brush_ui::app::CameraSettings {
             speed_scale,
@@ -84,7 +85,8 @@ impl CameraSettings {
                 min_yaw,
                 max_yaw,
             },
-            background: background.to_glam(),
+            background: background.map(|v| v.to_glam()),
+            grid_enabled,
         })
     }
 }
@@ -109,6 +111,11 @@ impl EmbeddedApp {
     #[wasm_bindgen]
     pub fn set_cam_settings(&self, settings: CameraSettings) {
         self.context.set_cam_settings(&settings.0);
+    }
+
+    #[wasm_bindgen]
+    pub fn set_cam_focus_distance(&self, distance: f32) {
+        self.context.set_cam_focus_distance(distance);
     }
 
     #[wasm_bindgen]

@@ -1,6 +1,6 @@
 use crate::{UiMode, app::CameraSettings, camera_controls::CameraController};
 use anyhow::Result;
-use brush_dataset::{Dataset, scene::SceneView};
+use brush_dataset::scene::SceneView;
 use brush_process::{config::ProcessArgs, message::ProcessMessage, process::process_stream};
 use brush_render::camera::Camera;
 use brush_vfs::DataSource;
@@ -37,31 +37,15 @@ struct RunningProcess {
 /// over an await point, things shouldn't be able to deadlock.
 pub struct UiProcess(RwLock<UiProcessInner>);
 
+impl Default for UiProcess {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl UiProcess {
     pub fn new() -> Self {
         Self(RwLock::new(UiProcessInner::new()))
-    }
-}
-
-// Wrap the write guard, so we can redraw the UI after any changes.
-struct UiProcessWriteGuard<'a>(parking_lot::RwLockWriteGuard<'a, UiProcessInner>);
-impl Drop for UiProcessWriteGuard<'_> {
-    fn drop(&mut self) {
-        self.0.repaint();
-    }
-}
-
-impl std::ops::Deref for UiProcessWriteGuard<'_> {
-    type Target = UiProcessInner;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl std::ops::DerefMut for UiProcessWriteGuard<'_> {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
     }
 }
 
@@ -70,8 +54,8 @@ impl UiProcess {
         self.0.read()
     }
 
-    fn write(&self) -> UiProcessWriteGuard<'_> {
-        UiProcessWriteGuard(self.0.write())
+    fn write(&self) -> parking_lot::RwLockWriteGuard<'_, UiProcessInner> {
+        self.0.write()
     }
 }
 
@@ -89,7 +73,7 @@ impl UiProcess {
     }
 
     pub fn model_local_to_world(&self) -> glam::Affine3A {
-        self.read().model_local_to_world
+        self.read().controls.model_local_to_world
     }
 
     pub fn current_camera(&self) -> Camera {
@@ -115,50 +99,74 @@ impl UiProcess {
         self.read().controls.settings.clone()
     }
 
+    pub fn get_grid_opacity(&self) -> f32 {
+        let inner = self.read();
+        if inner.controls.settings.grid_enabled.is_some_and(|g| g) {
+            1.0 // Grid fully visible when enabled
+        } else {
+            inner.controls.get_grid_opacity() // Use fade timer when disabled
+        }
+    }
+
     pub fn set_cam_settings(&self, settings: &CameraSettings) {
         let mut inner = self.write();
         inner.controls.settings = settings.clone();
         inner.splat_scale = settings.splat_scale;
-        inner.background = settings.background;
-        let cam = inner.camera.clone();
-        inner.match_controls_to(&cam);
     }
 
     pub fn set_cam_transform(&self, position: Vec3, rotation: Quat) {
         self.write().set_camera_transform(position, rotation);
+        self.read().repaint();
     }
 
     pub fn set_cam_fov(&self, fov_y: f64) {
         self.write().camera.fov_y = fov_y;
+        self.read().repaint();
+    }
+
+    pub fn set_cam_focus_distance(&self, distance: f32) {
+        self.write().controls.focus_distance = distance;
+        self.read().repaint();
     }
 
     pub fn focus_view(&self, view: &SceneView) {
         let mut inner = self.write();
-        inner.match_controls_to(&view.camera);
+
+        inner.selected_view = Some(view.clone());
         inner.camera = view.camera.clone();
         inner.controls.stop_movement();
-        inner.view_aspect = Some(view.image.width() as f32 / view.image.height() as f32);
-        if let Some(extent) = inner.dataset.train.estimate_extent() {
-            inner.controls.focus_distance = extent / 3.0;
-        };
+
+        // We want to set the view matrix such that MV == view view matrix.
+        // new_view_mat * model_mat == view_view_mat
+        // new_view_mat = view_view_mat * model_mat.inverse()
+        let new_view_mat =
+            view.camera.world_to_local() * inner.controls.model_local_to_world.inverse();
+
+        let view_local_to_world = new_view_mat.inverse();
+        let (_, rot, translate) = view_local_to_world.to_scale_rotation_translation();
+        inner.controls.position = translate;
+        inner.controls.rotation = rot;
+
+        inner.repaint();
     }
 
     pub fn set_model_up(&self, up_axis: Vec3) {
         let mut inner = self.write();
-        inner.model_local_to_world = Affine3A::from_rotation_translation(
-            Quat::from_rotation_arc(up_axis.normalize(), Vec3::NEG_Y),
+        inner.controls.model_local_to_world = Affine3A::from_rotation_translation(
+            Quat::from_rotation_arc(Vec3::NEG_Y, up_axis.normalize()),
             Vec3::ZERO,
         );
+        inner.repaint();
     }
 
     pub fn connect_device(&self, device: WgpuDevice, ctx: egui::Context) {
         let mut inner = self.write();
         let ctx = DeviceContext { device, ctx };
         inner.cur_device_ctx = Some(ctx.clone());
-        if let Some(process) = &mut inner.running_process {
-            if let Some(send) = process.send_device.take() {
-                send.send(ctx).expect("Failed to send device");
-            }
+        if let Some(process) = &mut inner.running_process
+            && let Some(send) = process.send_device.take()
+        {
+            send.send(ctx).expect("Failed to send device");
         }
     }
 
@@ -188,10 +196,11 @@ impl UiProcess {
 
                 let is_train_step = matches!(msg, Ok(ProcessMessage::TrainStep { .. }));
 
-                // Stop the process if noone is listening anymore.
+                // // Stop the process if noone is listening anymore.
                 if sender.send(msg).await.is_err() {
                     break;
                 }
+
                 // Check if training is paused. Don't care about other messages as pausing loading
                 // doesn't make much sense.
                 if is_train_step
@@ -203,14 +212,11 @@ impl UiProcess {
                         Some(ControlMessage::Paused(false))
                     ) {}
                 }
-
                 // Give back control to the runtime.
                 // This only really matters in the browser:
                 // on native, receiving also yields. In the browser that doesn't yield
                 // back control fully though whereas yield_now() does.
-                if cfg!(target_family = "wasm") {
-                    tokio_wasm::task::yield_now().await;
-                }
+                tokio_wasm::task::yield_now().await;
             }
         });
 
@@ -232,14 +238,17 @@ impl UiProcess {
         }
     }
 
-    pub fn try_recv_message(&self) -> Option<Result<ProcessMessage>> {
+    pub fn message_queue(&self) -> Vec<Result<ProcessMessage>> {
+        let mut ret = vec![];
         let mut inner = self.write();
         if let Some(process) = inner.running_process.as_mut() {
-            // If none, just return none.
-            let msg = process.messages.try_recv().ok()?;
-
+            while let Ok(msg) = process.messages.try_recv() {
+                ret.push(msg);
+            }
+        }
+        for msg in &ret {
             // Keep track of things the ui process needs.
-            match msg.as_ref() {
+            match msg {
                 Ok(ProcessMessage::Dataset { dataset }) => {
                     inner.selected_view = dataset.train.views.last().cloned();
                 }
@@ -252,12 +261,8 @@ impl UiProcess {
                 }
                 _ => (),
             }
-            drop(inner);
-            // Forward msg.
-            Some(msg)
-        } else {
-            None
         }
+        ret
     }
 
     pub fn ui_mode(&self) -> UiMode {
@@ -270,15 +275,11 @@ impl UiProcess {
 }
 
 struct UiProcessInner {
-    dataset: Dataset,
     is_loading: bool,
     is_training: bool,
     camera: Camera,
-    view_aspect: Option<f32>,
     splat_scale: Option<f32>,
-    background: Vec3,
     controls: CameraController,
-    model_local_to_world: Affine3A,
     running_process: Option<RunningProcess>,
     selected_view: Option<SceneView>,
     cur_device_ctx: Option<DeviceContext>,
@@ -296,16 +297,12 @@ impl UiProcessInner {
         Self {
             camera,
             controls,
-            model_local_to_world: Affine3A::IDENTITY,
-            view_aspect: None,
             splat_scale: None,
-            dataset: Dataset::empty(),
             is_loading: false,
             is_training: false,
             selected_view: None,
             running_process: None,
             cur_device_ctx: None,
-            background: Vec3::ZERO,
             ui_mode: UiMode::Default,
         }
     }
@@ -314,16 +311,6 @@ impl UiProcessInner {
         if let Some(ctx) = &self.cur_device_ctx {
             ctx.ctx.request_repaint();
         }
-    }
-
-    fn match_controls_to(&mut self, cam: &Camera) {
-        // We want model * controls.transform() == view_cam.transform() ->
-        //  controls.transform = model.inverse() * view_cam.transform.
-        let transform = self.model_local_to_world.inverse() * cam.local_to_world();
-
-        let (_, rot, translate) = transform.to_scale_rotation_translation();
-        self.controls.position = translate;
-        self.controls.rotation = rot;
     }
 
     fn set_camera_transform(&mut self, position: Vec3, rotation: Quat) {

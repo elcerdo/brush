@@ -23,10 +23,10 @@ impl SettingsPanel {
 
     fn ui_window(&mut self, ui: &egui::Ui) {
         // Check if the receiver is closed and set send_args to None if it is
-        if let Some(sender) = &self.send_args {
-            if sender.is_closed() {
-                self.send_args = None;
-            }
+        if let Some(sender) = &self.send_args
+            && sender.is_closed()
+        {
+            self.send_args = None;
         }
 
         if self.send_args.is_none() {
@@ -37,8 +37,10 @@ impl SettingsPanel {
             .resizable(true)
             .collapsible(false)
             .default_pos(ui.ctx().screen_rect().center())
+            .default_size([300.0, 700.0])
             .pivot(Align2::CENTER_CENTER)
             .show(ui.ctx(), |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
                 // Training
                 ui.heading("Training");
                 slider(ui, &mut self.args.train_config.total_steps, 1..=50000, " steps", false);
@@ -46,6 +48,12 @@ impl SettingsPanel {
                 ui.label("Max Splats");
                 ui.add(Slider::new(&mut self.args.train_config.max_splats, 1000000..=10000000)
                     .custom_formatter(|n, _| format!("{:.0}k", n as f32 / 1000.0))
+                    .custom_parser(|str| {
+                        str.trim()
+                            .strip_suffix('k')
+                            .and_then(|s| s.parse::<f64>().ok().map(|n| n * 1000.0))
+                            .or_else(|| str.trim().parse::<f64>().ok())
+                    })
                     .clamping(egui::SliderClamping::Never));
 
                 ui.collapsing("Learning rates", |ui| {
@@ -72,7 +80,8 @@ impl SettingsPanel {
                 ui.collapsing("Losses", |ui| {
                     let tc = &mut self.args.train_config;
                     slider(ui, &mut tc.ssim_weight, 0.0..=1.0, "ssim weight", false);
-                    slider(ui, &mut tc.opac_loss_weight, 1e-9..=1e-7, "Splat opacity loss weight", true);
+                    slider(ui, &mut tc.opac_decay, 0.0..=0.01, "Splat opacity decay", true);
+                    slider(ui, &mut tc.scale_decay, 0.0..=0.01, "Splat scale decay", true);
                     slider(ui, &mut tc.match_alpha_weight, 0.01..=1.0, "Alpha match weight", false);
                 });
 
@@ -131,11 +140,10 @@ impl SettingsPanel {
                 ui.heading("Process");
                 ui.label("Random seed:");
                 let mut seed_str = self.args.process_config.seed.to_string();
-                if ui.text_edit_singleline(&mut seed_str).changed() {
-                    if let Ok(seed) = seed_str.parse::<u64>() {
+                if ui.text_edit_singleline(&mut seed_str).changed()
+                    && let Ok(seed) = seed_str.parse::<u64>() {
                         self.args.process_config.seed = seed;
                     }
-                }
 
                 ui.label("Start at iteration:");
                 slider(ui, &mut self.args.process_config.start_iter, 0..=10000, "", false);
@@ -201,6 +209,7 @@ impl SettingsPanel {
                         self.send_args.take().expect("Must be some").send(self.args.clone()).ok();
                     }
                 });
+                });
             });
     }
 }
@@ -243,7 +252,7 @@ impl AppPane for SettingsPanel {
                     load_option = Some(DataSource::PickFile);
                 }
 
-                let can_pick_dir = !cfg!(target_family = "wasm") && !cfg!(target_os = "android");
+                let can_pick_dir = !cfg!(target_os = "android");
                 if can_pick_dir
                     && ui
                         .add(

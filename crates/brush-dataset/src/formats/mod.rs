@@ -1,21 +1,15 @@
-use crate::{
-    Dataset,
-    config::LoadDataseConfig,
-    splat_import::{SplatImportError, SplatMessage, load_splat_from_ply},
-};
-use brush_vfs::{BrushVfs, DynStream};
+use crate::{Dataset, config::LoadDataseConfig};
+use brush_serde::{DeserializeError, SplatMessage, load_splat_from_ply};
+use brush_vfs::BrushVfs;
 use burn::backend::wgpu::WgpuDevice;
 use path_clean::PathClean;
 use std::{
     path::{Path, PathBuf},
-    pin::Pin,
     sync::Arc,
 };
 
 pub mod colmap;
 pub mod nerfstudio;
-
-pub type DataStream<T> = Pin<Box<dyn DynStream<Result<T, SplatImportError>>>>;
 
 use thiserror::Error;
 
@@ -32,6 +26,9 @@ pub enum FormatError {
 
     #[error("Error when decoding format: {0}")]
     InvalidFormat(String),
+
+    #[error("Error loading splat data: {0}")]
+    PlyError(#[from] DeserializeError),
 }
 
 #[derive(Debug, Error)]
@@ -40,7 +37,7 @@ pub enum DatasetError {
     FormatError(#[from] FormatError),
 
     #[error("Failed to load initial point cloud.")]
-    InitialPointCloudError(#[from] SplatImportError),
+    InitialPointCloudError(#[from] DeserializeError),
 
     #[error("Format not recognized: Only colmap and nerfstudio json are supported.")]
     FormatNotSupported,
@@ -50,17 +47,18 @@ pub async fn load_dataset(
     vfs: Arc<BrushVfs>,
     load_args: &LoadDataseConfig,
     device: &WgpuDevice,
-) -> Result<(DataStream<SplatMessage>, Dataset), DatasetError> {
-    let nerfstudio_fmt = nerfstudio::read_dataset(vfs.clone(), load_args, device).await;
+) -> Result<(Option<SplatMessage>, Dataset), DatasetError> {
+    let mut dataset = colmap::load_dataset(vfs.clone(), load_args, device).await;
 
-    let format = if let Some(fmt) = nerfstudio_fmt {
-        fmt?
-    } else {
-        let Some(stream) = colmap::load_dataset(vfs.clone(), load_args, device).await else {
-            return Err(DatasetError::FormatNotSupported);
-        };
-        stream?
+    if dataset.is_none() {
+        dataset = nerfstudio::read_dataset(vfs.clone(), load_args, device).await;
+    }
+
+    let Some(dataset) = dataset else {
+        return Err(DatasetError::FormatNotSupported);
     };
+
+    let (data_splat_init, dataset) = dataset?;
 
     // If there's an initial ply file, override the init stream with that.
     let ply_paths: Vec<_> = vfs.files_with_extension("ply").collect();
@@ -75,23 +73,19 @@ pub async fn load_dataset(
         })
     };
 
-    let init_stream = if let Some(main_path) = main_ply_path {
+    let init_splat = if let Some(main_path) = main_ply_path {
         log::info!("Using ply {main_path:?} as initial point cloud.");
 
         let reader = vfs
             .reader_at_path(main_path)
             .await
-            .map_err(SplatImportError::Io)?;
-        Box::pin(load_splat_from_ply(
-            reader,
-            load_args.subsample_points,
-            device.clone(),
-        ))
+            .map_err(DeserializeError)?;
+        Some(load_splat_from_ply(reader, load_args.subsample_points, device.clone()).await?)
     } else {
-        format.0
+        data_splat_init
     };
 
-    Ok((init_stream, format.1))
+    Ok((init_splat, dataset))
 }
 
 fn find_mask_path(vfs: &BrushVfs, path: &Path) -> Option<PathBuf> {

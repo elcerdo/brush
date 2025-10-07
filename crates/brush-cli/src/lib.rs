@@ -48,6 +48,12 @@ pub async fn process_ui(
     stream: impl Stream<Item = anyhow::Result<ProcessMessage>>,
     process_args: ProcessArgs,
 ) -> Result<(), anyhow::Error> {
+    // TODO: Find a way to make logging and indicatif to play nicely with eachother.
+    // let mut stream = std::pin::pin!(stream);
+    // while let Some(msg) = stream.next().await {
+    //     let _ = msg?;
+    // }
+
     let main_spinner = ProgressBar::new_spinner().with_style(
         ProgressStyle::with_template("{spinner:.blue} {msg}")
             .expect("Invalid indacitif config")
@@ -116,10 +122,9 @@ pub async fn process_ui(
             sp.println("ℹ️  running in debug mode, compile with --release for best performance");
     }
 
-    let mut stream = std::pin::pin!(stream);
     let mut duration = Duration::from_secs(0);
 
-    // TODO: Unify logging & CLI UI somehow.
+    let mut stream = std::pin::pin!(stream);
     while let Some(msg) = stream.next().await {
         let _span = trace_span!("CLI UI").entered();
 
@@ -194,6 +199,10 @@ pub async fn process_ui(
                 eval_spinner.set_message(format!(
                     "Eval iter {iter}: PSNR {avg_psnr}, ssim {avg_ssim}"
                 ));
+            }
+            ProcessMessage::Warning { error } => {
+                log::warn!("{error}");
+                sp.println("⚠️: {error}")?;
             }
         }
     }
