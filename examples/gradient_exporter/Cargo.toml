@@ -8,21 +8,21 @@ license.workspace = true
 [dependencies]
 tokio = { workspace = true, features = ["sync", "rt-multi-thread", "macros"] }
 clap = { version = "4", features = ["derive"] }
-brush-process.path = "../../crates/brush-process"
+brush-render.path = "../../crates/brush-render"
 brush-serde.path = "../../crates/brush-serde"
 serde-ply.workspace = true
 serde.workspace = true
 env_logger.workspace = true
 log.workspace = true
 burn.workspace = true
+glam.workspace = true
+image.workspace = true
 # burn-cubecl.workspace = true
 # wgpu.workspace = true
 # brush-train.path = "../../crates/brush-train"
 # brush-dataset.path = "../../crates/brush-dataset"
 # brush-render.path = "../../crates/brush-render"
 # rand.workspace = true
-# glam.workspace = true
-# image.workspace = true
 # eframe.workspace = true
 # egui.workspace = true
 

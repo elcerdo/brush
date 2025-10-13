@@ -4562,11 +4562,13 @@ dependencies = [
 name = "gradient_exporter"
 version = "0.3.0"
 dependencies = [
- "brush-process",
+ "brush-render",
  "brush-serde",
  "burn",
  "clap",
  "env_logger",
+ "glam",
+ "image",
  "log",
  "serde",
  "serde-ply",
