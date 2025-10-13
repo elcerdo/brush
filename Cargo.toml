@@ -5,7 +5,7 @@ default-members = ["crates/brush-app"]
 
 [workspace.package]
 edition = "2024"
-version = "0.2.0"
+version = "0.3.0"
 readme = "README.md"
 license = "Apache-2.0"
 repository = "https://github.com/ArthurBrussee/brush"
@@ -45,13 +45,13 @@ reqwest = { version = "0.12.9", default-features = false, features = [
     "rustls-tls",
 ] }
 
-indicatif = "0.17"
+indicatif = "0.18"
 env_logger = "0.11"
 clap = { version = "4.5.23", features = ["derive"] }
 
 web-time = "1.1.0"
 humantime = "2.1.0"
-async-fn-stream = "0.2.2"
+async-fn-stream = "0.3"
 miette = { version = "7.4.0", features = ["fancy"] }
 assert_approx_eq = "1.1.0"
 safetensors = "0.6.0"
@@ -60,13 +60,12 @@ wasm-bindgen = "0.2.97"
 wasm-bindgen-futures = "0.4"
 wasm-streams = "0.4"
 
-naga_oil = { version = "0.18", default-features = false }
+naga_oil = { version = "0.19", default-features = false }
 
 # Backends are chosen per platform.
-wgpu = { version = "25", default-features = false, features = ["naga-ir"] }
+wgpu = { version = "26", default-features = false, features = ["naga-ir"] }
 
-# The default ply-rs has a really bad slowdown. Use a forked version which is a good amount faster.
-ply-rs.git = "https://github.com/ArthurBrussee/ply-rs.git"
+serde-ply = "0.2.1"
 
 burn = { git = "https://github.com/tracel-ai/burn", features = [
     'wgpu',
@@ -82,7 +81,7 @@ burn-import = { git = "https://github.com/tracel-ai/burn", default-features = fa
     "pytorch",
 ] }
 
-egui = "0.32"
+egui = { version = "0.32"  }
 eframe = { version = "0.32", default-features = false, features = [
     "wgpu",
     "android-game-activity",
@@ -92,7 +91,7 @@ eframe = { version = "0.32", default-features = false, features = [
 
 egui_tiles = "0.13.0"
 
-rerun = { version = "0.24", default-features = false, features = [
+rerun = { version = "0.25", default-features = false, features = [
     'sdk',
     'glam',
 ] }
@@ -100,12 +99,12 @@ rerun = { version = "0.24", default-features = false, features = [
 ball-tree = "0.5.1"
 
 web-sys = { version = "0.3.74" }
-zip = { version = "4.2", default-features = false, features = ["deflate"] }
+async_zip = { version = "0.0.18", default-features = false, features = ["tokio", "deflate"] }
 hashbrown = "0.15"
 parking_lot = "0.12"
 alphanumeric-sort = "1.5.3"
 
-# Uncomment this to use local burn.
+# Uncomment this to use local burn/cubecl.
 # [patch."https://github.com/tracel-ai/burn"]
 # burn = { path = "../burn/crates/burn" }
 # burn-cubecl = { path = "../burn/crates/burn-cubecl" }
@@ -114,15 +113,21 @@ alphanumeric-sort = "1.5.3"
 # burn-ir = { path = "../burn/crates/burn-ir" }
 # burn-import = { path = "../burn/crates/burn-import" }
 
-# Uncomment this to use local cubcl.
 # [patch."https://github.com/tracel-ai/cubecl"]
 # cubecl = { path = "../cubecl/crates/cubecl" }
 # cubecl-common = { path = "../cubecl/crates/cubecl-common" }
 # cubecl-std = { path = "../cubecl/crates/cubecl-std" }
+# cubecl-core = { path = "../cubecl/crates/cubecl-core" }
+# cubecl-runtime = { path = "../cubecl/crates/cubecl-runtime" }
+# cubecl-quant = { path = "../cubecl/crates/cubecl-quant" }
 
 [patch.crates-io]
-wgpu = { git = "https://github.com/ArthurBrussee/wgpu", branch = "25-sg-enable" }
-naga = { git = "https://github.com/ArthurBrussee/wgpu", branch = "25-sg-enable" }
+wgpu = { git = "https://github.com/ArthurBrussee/wgpu", branch = "v26" }
+naga = { git = "https://github.com/ArthurBrussee/wgpu", branch = "v26" }
+
+egui = { git = "https://github.com/emilk/egui", rev = "c97c065a575ec6e657bb42872890a00d0fb391c1"  }
+eframe = { git = "https://github.com/emilk/egui", rev = "c97c065a575ec6e657bb42872890a00d0fb391c1" }
+emath = { git = "https://github.com/emilk/egui", rev = "c97c065a575ec6e657bb42872890a00d0fb391c1" }
 
 # Uncomment this to use local wgpu and naga.
 # wgpu.path = "../wgpu/wgpu"
@@ -130,7 +135,8 @@ naga = { git = "https://github.com/ArthurBrussee/wgpu", branch = "25-sg-enable" 
 
 [profile.dev]
 opt-level = 1
-debug = true
+# Reduce debuginfo for faster linking
+debug = 1
 
 # The profile that 'dist' will build with
 [profile.dist]
@@ -255,7 +261,6 @@ str_to_string = "warn"
 
 string_lit_as_bytes = "warn"
 string_lit_chars_any = "warn"
-string_to_string = "warn"
 suspicious_command_arg_space = "warn"
 suspicious_xor_used_as_pow = "warn"
 todo = "warn"
@@ -285,7 +290,6 @@ redundant_clone = "warn"
 iter_over_hash_type = "warn"
 missing_assert_message = "warn"
 should_panic_without_expect = "warn"
-unwrap_used = "warn"
 
 
 # Too many false positives

@@ -1,13 +1,14 @@
 use crate::message::ProcessMessage;
 
-use std::sync::Arc;
+use std::{pin::pin, sync::Arc};
 
 use async_fn_stream::TryStreamEmitter;
-use brush_dataset::splat_import;
+use brush_serde;
 use brush_vfs::BrushVfs;
 use burn_cubecl::cubecl::Runtime;
 use burn_wgpu::{WgpuDevice, WgpuRuntime};
 use tokio_stream::StreamExt;
+use tokio_with_wasm::alias as tokio_wasm;
 
 pub(crate) async fn view_stream(
     vfs: Arc<BrushVfs>,
@@ -19,6 +20,8 @@ pub(crate) async fn view_stream(
     let client = WgpuRuntime::client(&device);
 
     for (i, path) in paths.iter().enumerate() {
+        tokio_wasm::task::yield_now().await;
+
         log::info!("Loading single ply file");
 
         emitter
@@ -26,14 +29,14 @@ pub(crate) async fn view_stream(
             .await;
 
         let sub_sample = None; // Subsampling a trained ply doesn't really make sense.
-        let splat_stream = splat_import::load_splat_from_ply(
+        let splat_stream = brush_serde::stream_splat_from_ply(
             vfs.reader_at_path(path).await?,
             sub_sample,
             device.clone(),
+            true,
         );
 
-        let mut splat_stream = std::pin::pin!(splat_stream);
-
+        let mut splat_stream = pin!(splat_stream);
         while let Some(message) = splat_stream.next().await {
             let message = message?;
 

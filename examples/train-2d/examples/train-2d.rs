@@ -36,7 +36,7 @@ fn spawn_train_loop(
     tokio::spawn(async move {
         let seed = 42;
 
-        <MainBackend as Backend>::seed(seed);
+        <MainBackend as Backend>::seed(&device, seed);
         let mut rng = rand::rngs::StdRng::from_seed([seed as u8; 32]);
 
         let init_bounds = BoundingBox::from_min_max(-Vec3::ONE * 5.0, Vec3::ONE * 5.0);
@@ -48,9 +48,9 @@ fn spawn_train_loop(
             &device,
         );
 
-        let mut trainer = SplatTrainer::new(&config, &device);
+        let mut trainer = SplatTrainer::new(&config, &device, splats.clone()).await;
 
-        // One batch of training data, it's the same every step so can just cosntruct it once.
+        // One batch of training data, it's the same every step so can just construct it once.
         let batch = SceneBatch {
             img_tensor: sample_to_tensor(&image, &device).unsqueeze(),
             alpha_is_mask: false,
@@ -60,7 +60,7 @@ fn spawn_train_loop(
         let mut iter = 0;
 
         loop {
-            let (new_splats, _) = trainer.step(1.0, iter, &batch, splats);
+            let (new_splats, _) = trainer.step(&batch, splats);
             let (new_splats, _) = trainer.refine_if_needed(iter, new_splats).await;
 
             splats = new_splats;
