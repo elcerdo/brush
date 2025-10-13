@@ -1,0 +1,24 @@
+[package]
+name = "gradient_exporter"
+edition.workspace = true
+version.workspace = true
+readme.workspace = true
+license.workspace = true
+
+[dependencies]
+tokio = { workspace = true, features = ["sync", "rt-multi-thread", "macros"] }
+env_logger.workspace = true
+log.workspace = true
+# burn.workspace = true
+# brush-train.path = "../../crates/brush-train"
+# brush-dataset.path = "../../crates/brush-dataset"
+# brush-render.path = "../../crates/brush-render"
+# brush-ui.path = "../../crates/brush-ui"
+# rand.workspace = true
+# glam.workspace = true
+# image.workspace = true
+# eframe.workspace = true
+# egui.workspace = true
+
+[lints]
+workspace = true
