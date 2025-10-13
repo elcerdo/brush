@@ -91,6 +91,68 @@ fn render_splats(
     ret
 }
 
+// pub trait TensorToImage {
+//     fn into_image(self) -> impl Future<Output = usize>;
+// }
+
+// impl<B: Backend> TensorToImage for Tensor<B, 3> {
+async fn into_image<B: Backend, const D: usize>(data: Tensor<B, D>) -> usize {
+    // let [h, w, c] = data.dims();
+    // let data_ = data.into_data_async().await.as_bytes().to_vec();
+    // let color_model = if c == 3 {
+    //     ColorModel::RGB
+    // } else {
+    //     ColorModel::RGBA
+    // };
+    // rerun::Image::from_color_model_and_bytes(
+    //     ,
+    //     [w as u32, h as u32],
+    //     color_model,
+    //     ChannelDatatype::F32,
+    // )
+    42
+}
+// }
+
+// fn tensor_into_image(data: FloatTensor<MainBackend>) -> image::DynamicImage {
+// let [h, w, c] = [data.shape[0], data.shape[1], data.shape[2]];
+// let [h, w, c] = data.dims();
+
+// let foo = view.clone().into_data_async().await;
+
+// let color_model = if c == 3 {
+//     ColorModel::RGB
+// } else {
+//     ColorModel::RGBA
+// };
+// rerun::Image::from_color_model_and_bytes(
+//     self.into_data_async().await.as_bytes().to_vec(),
+//     [w as u32, h as u32],
+//     color_model,
+//     ChannelDatatype::F32,
+// )
+
+// let img: image::DynamicImage = match data.dtype {
+//     DType::F32 => {
+//         let data = data.into_vec::<f32>().expect("Wrong type");
+//         if c == 3 {
+//             Rgb32FImage::from_raw(w as u32, h as u32, data)
+//                 .expect("Failed to create image from tensor")
+//                 .into()
+//         } else if c == 4 {
+//             Rgba32FImage::from_raw(w as u32, h as u32, data)
+//                 .expect("Failed to create image from tensor")
+//                 .into()
+//         } else {
+//             panic!("Unsupported number of channels: {c}");
+//         }
+//     }
+//     _ => panic!("unsupported dtype {:?}", data.dtype),
+// };
+
+// img
+// }
+
 #[tokio::main]
 async fn main() {
     env_logger::Builder::from_default_env()
@@ -120,7 +182,10 @@ async fn main() {
 
     let (view, aux) = render_splats(data.splats, options.width, options.height);
 
-    
+    // let view: Tensor<MainBackend, 3, Float> = Tensor::from_primitive(view.clone());
+    // let view = into_image(view);
+
+    // view.slice()
 
     warn!("DONE");
 }
