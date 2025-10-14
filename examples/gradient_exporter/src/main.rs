@@ -106,67 +106,26 @@ where
     ret
 }
 
-async fn into_image<B: Backend>(data: Tensor<B, 3>) -> DynamicImage {
+async fn into_image<B: Backend>(data: Tensor<B, 3>) -> Option<DynamicImage> {
     use image::Rgba32FImage;
 
     let [height, width, channel] = data.clone().dims();
     assert!(channel == 4);
+    assert!(data.dtype() == DType::F32);
 
     let buf = data
         .clone()
         .into_data_async()
         .await
         .into_vec::<f32>()
-        .unwrap();
+        .ok()?;
 
-    let img: DynamicImage = Rgba32FImage::from_raw(width as u32, height as u32, buf)
-        .unwrap()
-        .into();
+    let img: DynamicImage = Rgba32FImage::from_raw(width as u32, height as u32, buf)?.into();
 
     let img: DynamicImage = img.into_rgba8().into();
 
-    img
+    Some(img)
 }
-// }
-
-// fn tensor_into_image(data: FloatTensor<MainBackend>) -> image::DynamicImage {
-// let [h, w, c] = [data.shape[0], data.shape[1], data.shape[2]];
-// let [h, w, c] = data.dims();
-
-// let foo = view.clone().into_data_async().await;
-
-// let color_model = if c == 3 {
-//     ColorModel::RGB
-// } else {
-//     ColorModel::RGBA
-// };
-// rerun::Image::from_color_model_and_bytes(
-//     self.into_data_async().await.as_bytes().to_vec(),
-//     [w as u32, h as u32],
-//     color_model,
-//     ChannelDatatype::F32,
-// )
-
-// let img: image::DynamicImage = match data.dtype {
-//     DType::F32 => {
-//         let data = data.into_vec::<f32>().expect("Wrong type");
-//         if c == 3 {
-//             Rgb32FImage::from_raw(w as u32, h as u32, data)
-//                 .expect("Failed to create image from tensor")
-//                 .into()
-//         } else if c == 4 {
-//             Rgba32FImage::from_raw(w as u32, h as u32, data)
-//                 .expect("Failed to create image from tensor")
-//                 .into()
-//         } else {
-//             panic!("Unsupported number of channels: {c}");
-//         }
-//     }
-//     _ => panic!("unsupported dtype {:?}", data.dtype),
-// };
-
-// img
-// }
 
 #[tokio::main]
 async fn main() {
@@ -200,29 +159,12 @@ async fn main() {
     info!("view {:?}", view);
     info!("aux {:?}", aux);
 
-    let view_: Tensor<MainBackend, 3, Float> =
-        Tensor::from_primitive(TensorPrimitive::Float(view.clone()));
-    info!(
-        "view_ {:?} {} {}",
-        view_.clone().shape(),
-        view_.clone().min().to_data(),
-        view_.clone().max().to_data(),
-    );
+    let view: Tensor<MainBackend, 3, Float> = Tensor::from_primitive(TensorPrimitive::Float(view));
 
-    // let view__ = view_.clone().slice(s![.., .., 0..3]);
-    // info!(
-    //     "view__ {:?} {} {}",
-    //     view__.clone().shape(),
-    //     view__.clone().min().to_data(),
-    //     view__.clone().max().to_data(),
-    // );
-
-    // let foo = view.into_data().await;
-    // let view = Tensor::<MainBackend, 3, Float>::from_primitive(view.clone());
-    let foo = into_image(view_).await;
+    let img = into_image(view).await.unwrap();
 
     info!("saving {:?}", options.output);
-    foo.save(options.output).unwrap();
+    img.save(options.output).unwrap();
 
     warn!("DONE");
 }
