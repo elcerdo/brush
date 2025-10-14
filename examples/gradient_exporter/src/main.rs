@@ -20,15 +20,13 @@ use brush_render::{
     render_aux::RenderAux,
 };
 
+use image::DynamicImage;
+
 // use brush_render_bwd::burn_glue::SplatForwardDiff;
 // use burn::backend::Autodiff;
 // use burn::backend::wgpu::WgpuDevice;
 // use burn::prelude::Backend;
-use burn::{
-    backend::{Autodiff, wgpu::WgpuDevice},
-    prelude::Backend,
-    tensor::{Float, Int, Tensor, TensorPrimitive},
-};
+use burn::{backend::wgpu::WgpuDevice, prelude::*, tensor::*};
 
 #[derive(Parser)]
 #[command(version, about, long_about = None)]
@@ -41,6 +39,9 @@ struct Options {
 
     #[arg(short, long, default_value_t = 512)]
     height: usize,
+
+    #[arg(short, long)]
+    output: PathBuf,
 }
 
 async fn load_ply(path: PathBuf, device: WgpuDevice) -> Result<SplatMessage, DeserializeError> {
@@ -52,13 +53,14 @@ async fn load_ply(path: PathBuf, device: WgpuDevice) -> Result<SplatMessage, Des
     load_splat_from_ply(cursor, None, device).await
 }
 
-fn render_splats(
-    splats: Splats<MainBackend>,
+fn render_splats<B>(
+    splats: Splats<B>,
     width: usize,
     height: usize,
-) -> (FloatTensor<MainBackend>, RenderAux<MainBackend>) {
-    // type DiffBack = Autodiff<MainBackend>;
-
+) -> (FloatTensor<B>, RenderAux<B>)
+where
+    B: Backend + SplatForward<B>,
+{
     // let img_ref = safetensor_to_burn::<DiffBack, 3>(&tensors.tensor("out_img")?, &device);
     // let [h, w, _] = img_ref.dims();
 
@@ -69,14 +71,14 @@ fn render_splats(
     let fov_y = focal_to_fov(focal, height as u32);
 
     let cam = Camera::new(
-        glam::vec3(0.123, 0.456, -8.0),
+        glam::vec3(0.0, 0.0, -2.0),
         glam::Quat::IDENTITY,
         fov_x,
         fov_y,
         glam::vec2(0.5, 0.5),
     );
 
-    let ret = MainBackend::render_splats(
+    let ret = B::render_splats(
         &cam,
         glam::uvec2(width as u32, height as u32),
         splats.means.val().into_primitive().tensor(),
@@ -85,32 +87,45 @@ fn render_splats(
         splats.sh_coeffs.val().into_primitive().tensor(),
         splats.raw_opacity.val().into_primitive().tensor(),
         glam::Vec3::ZERO,
-        false,
+        true,
     );
+
+    // type DiffBackend = Autodiff<MainBackend>;
+
+    // let ret_ = DiffBackend::render_splats(
+    //     &cam,
+    //     // glam::uvec2(width as u32, height as u32),
+    //     // splats.means.val().into_primitive().tensor(),
+    //     // splats.log_scales.val().into_primitive().tensor(),
+    //     // splats.rotation.val().into_primitive().tensor(),
+    //     // splats.sh_coeffs.val().into_primitive().tensor(),
+    //     // splats.raw_opacity.val().into_primitive().tensor(),
+    //     // glam::Vec3::ZERO,
+    // );
 
     ret
 }
 
-// pub trait TensorToImage {
-//     fn into_image(self) -> impl Future<Output = usize>;
-// }
+async fn into_image<B: Backend>(data: Tensor<B, 3>) -> DynamicImage {
+    use image::Rgba32FImage;
 
-// impl<B: Backend> TensorToImage for Tensor<B, 3> {
-async fn into_image<B: Backend, const D: usize>(data: Tensor<B, D>) -> usize {
-    // let [h, w, c] = data.dims();
-    // let data_ = data.into_data_async().await.as_bytes().to_vec();
-    // let color_model = if c == 3 {
-    //     ColorModel::RGB
-    // } else {
-    //     ColorModel::RGBA
-    // };
-    // rerun::Image::from_color_model_and_bytes(
-    //     ,
-    //     [w as u32, h as u32],
-    //     color_model,
-    //     ChannelDatatype::F32,
-    // )
-    42
+    let [height, width, channel] = data.clone().dims();
+    assert!(channel == 4);
+
+    let buf = data
+        .clone()
+        .into_data_async()
+        .await
+        .into_vec::<f32>()
+        .unwrap();
+
+    let img: DynamicImage = Rgba32FImage::from_raw(width as u32, height as u32, buf)
+        .unwrap()
+        .into();
+
+    let img: DynamicImage = img.into_rgba8().into();
+
+    img
 }
 // }
 
@@ -182,10 +197,32 @@ async fn main() {
 
     let (view, aux) = render_splats(data.splats, options.width, options.height);
 
-    // let view: Tensor<MainBackend, 3, Float> = Tensor::from_primitive(view.clone());
-    // let view = into_image(view);
+    info!("view {:?}", view);
+    info!("aux {:?}", aux);
 
-    // view.slice()
+    let view_: Tensor<MainBackend, 3, Float> =
+        Tensor::from_primitive(TensorPrimitive::Float(view.clone()));
+    info!(
+        "view_ {:?} {} {}",
+        view_.clone().shape(),
+        view_.clone().min().to_data(),
+        view_.clone().max().to_data(),
+    );
+
+    // let view__ = view_.clone().slice(s![.., .., 0..3]);
+    // info!(
+    //     "view__ {:?} {} {}",
+    //     view__.clone().shape(),
+    //     view__.clone().min().to_data(),
+    //     view__.clone().max().to_data(),
+    // );
+
+    // let foo = view.into_data().await;
+    // let view = Tensor::<MainBackend, 3, Float>::from_primitive(view.clone());
+    let foo = into_image(view_).await;
+
+    info!("saving {:?}", options.output);
+    foo.save(options.output).unwrap();
 
     warn!("DONE");
 }
