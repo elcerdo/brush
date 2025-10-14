@@ -4564,6 +4564,7 @@ version = "0.3.0"
 dependencies = [
  "anyhow",
  "brush-render",
+ "brush-render-bwd",
  "brush-serde",
  "burn",
  "clap",

@@ -9,6 +9,7 @@ license.workspace = true
 tokio = { workspace = true, features = ["sync", "rt-multi-thread", "macros"] }
 clap = { version = "4", features = ["derive"] }
 brush-render.path = "../../crates/brush-render"
+brush-render-bwd.path = "../../crates/brush-render-bwd"
 brush-serde.path = "../../crates/brush-serde"
 serde-ply.workspace = true
 serde.workspace = true
