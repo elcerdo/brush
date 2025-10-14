@@ -4562,6 +4562,7 @@ dependencies = [
 name = "gradient_exporter"
 version = "0.3.0"
 dependencies = [
+ "anyhow",
  "brush-render",
  "brush-serde",
  "burn",

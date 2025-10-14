@@ -17,6 +17,7 @@ log.workspace = true
 burn.workspace = true
 glam.workspace = true
 image.workspace = true
+anyhow.workspace = true
 # burn-cubecl.workspace = true
 # wgpu.workspace = true
 # brush-train.path = "../../crates/brush-train"
